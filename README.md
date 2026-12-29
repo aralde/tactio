@@ -100,7 +100,7 @@ Unlock your full potential with these powerful built-in transformations:
 * **⏳ History & Eras**: Track transformations and create versions (eras) of an item by chaining prompts.
 * **One-Click Apply**: Automatically injects the transformed text back into your active application!
 * **No Context Switching**: Trigger, select, and receive—all without leaving your current app.
-* **📁 Folder Agent**: Right-click a folder to ask about its files or have them sorted, renamed or converted. You approve every change and can undo it.
+* **📁 Folder Agent**: Right-click a folder, or a few selected files, to ask about them or have them sorted, renamed or converted. You approve every change and can undo it.
 
 ---
 
@@ -115,10 +115,11 @@ Tactio can hand a folder to a command-line agent you already use. The agent look
    * **OpenCode** (`opencode`): run `opencode auth login`.
    * **Antigravity CLI** (`agy`): run `agy` once and sign in.
 2. **Choose the agent**: in the tray menu under **Agent: …**, or in **Settings** under **Folder agent runs on**. Settings also lets you set the program's path (it is detected automatically otherwise) and, for OpenCode and agy, a model.
-3. **Turn on the folder menu**: in **Settings**, check **Add Tactio to the folder right-click menu**. Explorer then shows **Ask the agent to…** when you right-click a folder or the empty space inside one. You can also open the agent window from the tray with **Ask the agent…**.
+3. **Turn on the folder menu**: in **Settings**, check **Add Tactio to the folder and file right-click menu**. Explorer then shows **Ask the agent to…** when you right-click a folder or the empty space inside one, and **Ask the agent about these files…** when you right-click selected files. You can also open the agent window from the tray with **Ask the agent…**.
 
 ### Ask, Plan, Run, Undo
 
+* **Selected files**: the file menu opens the agent on their folder with **N files selected** above the request box. The agent is told to touch only those files, and only they are listed in its inventory. Files picked in one go become one task, even when Explorer starts Tactio once per file. Such a task has no weekly repeat.
 * **Ask**: type a question or a request, e.g. *"Which files are duplicates?"* or *"Turn the invoices into a CSV"*, and press **Ask** (`Ctrl+Enter`). While the agent is still reading the folder, **Stop** ends its run and cancels the task.
 * **Questions and answers**: if the agent needs details, it asks a few multiple-choice questions first. You can also let it decide. A question that needs no changes gets an answer in Markdown, which you can copy, save or follow up on.
 * **Plan**: a request that changes files returns a plan with the full list of file changes. Ask for adjustments until it looks right, or cancel the task.
@@ -149,6 +150,7 @@ The folder menu runs Tactio with these flags, and you can use them in your own s
 ```bash
 Tactio.exe --agent "C:\path\to\folder"                                  # open the agent window on a folder
 Tactio.exe --agent "C:\path\to\folder" --request "Sort photos by year"  # start a task right away
+Tactio.exe --agent-file "C:\path\to\folder\a.heic"                       # open it on a file; launches within a moment are merged
 ```
 
 ---
