@@ -51,6 +51,18 @@ export function listFiles(dir: string): Entry[] {
     return out;
 }
 
+/** Just the named files of `dir`, for a task scoped to a selection; names that aren't files are left out. */
+export function listNamed(dir: string, names: string[]): Entry[] {
+    return names.flatMap(name => {
+        try {
+            const st = fs.statSync(path.join(dir, name));
+            return st.isFile() ? [{ path: name, size: st.size, modified: st.mtime.toISOString().slice(0, 16).replace('T', ' ') }] : [];
+        } catch {
+            return [];
+        }
+    });
+}
+
 /** Files worth hashing: only a file that shares its size with another can be an exact duplicate. */
 export function hashCandidates(entries: Entry[]): Entry[] {
     const bySize = new Map<number, number>();
@@ -145,13 +157,13 @@ export function officeText(file: string): string | undefined {
 }
 
 /**
- * Writes the folder's inventory and the text of its Office files under CONTEXT_DIR, where the
+ * Writes the folder's inventory (or only the selected files' when there are some) and the text of its Office files under CONTEXT_DIR, where the
  * agent's read tools can reach them, and returns what removes them again.
  */
-export async function prepareContext(dir: string): Promise<() => void> {
+export async function prepareContext(dir: string, files?: string[]): Promise<() => void> {
     const root = path.join(dir, CONTEXT_DIR);
     fs.rmSync(root, { recursive: true, force: true });
-    const entries = listFiles(dir);
+    const entries = files?.length ? listNamed(dir, files) : listFiles(dir);
     for (const e of hashCandidates(entries)) e.sha256 = await sha256(path.join(dir, e.path));
     fs.mkdirSync(root, { recursive: true });
     fs.writeFileSync(path.join(root, 'inventory.tsv'), inventoryTsv(entries));
@@ -180,7 +192,7 @@ export function withFolderContext(runner: Runner): Runner {
         async run(cwd: string, step: AgentStep, signal?: AbortSignal): Promise<AgentResult> {
             let cleanup: () => void = () => {};
             try {
-                cleanup = await prepareContext(cwd);
+                cleanup = await prepareContext(cwd, 'files' in step ? step.files : undefined);
             } catch (e) {
                 console.error('[Agent] Could not prepare the folder context:', e);
             }

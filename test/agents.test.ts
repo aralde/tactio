@@ -7,7 +7,7 @@ import {
 import { extractObject, opencodeArgs, opencodeEnv, opencodeResult, parseOpencode } from '../src/main/services/agents/opencodeCli';
 import { AGY_AGENT, agyAgent, agyArgs, agySettings, fileRules, otherCommands, parseAgy } from '../src/main/services/agents/agyCli';
 import { AgentTask, AgentTaskManager } from '../src/main/services/agents/AgentTaskManager';
-import { addMenuCalls, menuCommand, removeMenuCalls } from '../src/main/services/agents/folderMenu';
+import { FILE_MENU_LABEL, addMenuCalls, menuCommand, removeMenuCalls } from '../src/main/services/agents/folderMenu';
 import { AgyRunner, Exit, STOPPED, runProcess } from '../src/main/services/agents/agentRunners';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -174,9 +174,20 @@ test('the folder menu launches Tactio on the clicked folder', () => {
     assert.equal(menuCommand('C:\\T\\Tactio.exe', undefined, '%1'), '"C:\\T\\Tactio.exe" --agent="%1"');
     assert.equal(menuCommand('C:\\e\\electron.exe', 'C:\\src\\tactio', '%V'), '"C:\\e\\electron.exe" "C:\\src\\tactio" --agent="%V"');
     const calls = addMenuCalls('C:\\T\\Tactio.exe');
-    assert.equal(calls.length, 6);
+    assert.equal(calls.length, 10);
     assert.ok(calls.some(c => c[1].endsWith('\\Background\\shell\\Tactio\\command') && c[4].endsWith('--agent="%V"')));
-    assert.deepEqual(removeMenuCalls().map(c => c[0]), ['delete', 'delete']);
+    assert.deepEqual(removeMenuCalls().map(c => c[0]), ['delete', 'delete', 'delete']);
+});
+
+test('the file menu launches Tactio once per selected file and takes any number of them', () => {
+    const calls = addMenuCalls('C:\\T\\Tactio.exe');
+    const file = 'HKCU\\Software\\Classes\\*\\shell\\Tactio';
+    assert.deepEqual(calls.find(c => c[1] === file && c[2] === '/ve'), ['add', file, '/ve', '/d', FILE_MENU_LABEL, '/f']);
+    assert.deepEqual(calls.find(c => c[1] === file && c[3] === 'MultiSelectModel'), ['add', file, '/v', 'MultiSelectModel', '/d', 'Player', '/f']);
+    assert.equal(calls.find(c => c[1] === `${file}\\command`)![4], '"C:\\T\\Tactio.exe" --agent-file="%1"');
+    assert.ok(removeMenuCalls().some(c => c[1] === file));
+    assert.deepEqual(parseAgentCommand(['Tactio.exe', '--agent-file=C:\\Downloads\\a.heic']), { kind: 'file', path: 'C:\\Downloads\\a.heic' });
+    assert.deepEqual(parseAgentCommand(['Tactio.exe', '--agent=C:\\Downloads']), { kind: 'open', dir: 'C:\\Downloads' });
 });
 
 test('an expired login becomes an actionable message, and the task can be retried', async () => {

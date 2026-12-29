@@ -46,6 +46,13 @@ async function setFolderMenu(enabled: boolean): Promise<boolean> {
     return true;
 }
 
+/** A folder menu turned on before the file entry existed gets it too. */
+export async function refreshFolderMenu() {
+    if (process.platform !== 'win32' || !(await reg(['query', MENU_KEYS[0].key]))) return;
+    if (await reg(['query', MENU_KEYS[MENU_KEYS.length - 1].key])) return;
+    await setFolderMenu(true).catch(e => console.error('[Agent] Could not refresh the folder menu:', e));
+}
+
 const PATH_KEYS: Record<AgentCli, string> = { claude: 'claudePath', opencode: 'opencodePath', agy: 'agyPath' };
 
 /** The CLI new tasks run on, from Settings; Claude Code when unset. */
@@ -71,7 +78,7 @@ export function agentRunners(store: any): (cli: AgentCli) => Runner {
 
 export function registerAgentIpc(store: any, agentWindow: AgentWindow, tasks: AgentTaskManager, schedules: AgentSchedules, onSchedulesChanged: () => void) {
     ipcMain.handle('agent-get', (event, id: string) => tasks.get(id));
-    ipcMain.handle('agent-start', (event, dir: string, request: string) => tasks.start(requireFolder(dir), request).id);
+    ipcMain.handle('agent-start', (event, dir: string, request: string, files?: string[]) => tasks.start(requireFolder(dir), request, files).id);
     ipcMain.handle('agent-retry', (event, id: string) => {
         const task = tasks.get(id);
         if (task) requireFolder(task.dir);

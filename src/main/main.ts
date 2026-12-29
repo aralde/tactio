@@ -13,10 +13,11 @@ import { SystemStyles } from './prompts';
 import { AgentTask, AgentTaskManager } from './services/agents/AgentTaskManager';
 import { AgentWindow } from './services/window/AgentWindow';
 import { AgentNotifications } from './services/agents/AgentNotifications';
-import { agentRunners, currentAgentCli, isFolder, registerAgentIpc, requireFolder } from './services/agents/agentIpc';
+import { agentRunners, currentAgentCli, isFolder, refreshFolderMenu, registerAgentIpc, requireFolder } from './services/agents/agentIpc';
 import { LocalTools } from './services/agents/agentRunners';
 import { AgentSchedules } from './services/agents/AgentSchedules';
 import { AGENT_CLIS, CLI_NAMES, parseAgentCommand } from './services/agents/claudeCli';
+import { FileSelection } from './services/agents/fileSelection';
 
 
 // Debug: Force log on startup
@@ -31,6 +32,9 @@ let fileManager: FileManager;
 let agentTasks: AgentTaskManager;
 let agentWindow: AgentWindow;
 let agentSchedules: AgentSchedules;
+const fileSelection = new FileSelection((dir, files) => {
+    if (isFolder(dir)) agentWindow.show({ dir, files });
+});
 
 const SCHEDULE_TICK_MS = 15 * 60_000;
 let catalogWindow: BrowserWindow | null = null;
@@ -115,6 +119,7 @@ if (!gotTheLock) {
             if (isFolder(dir)) agentTasks.start(dir, request);
         });
         registerAgentIpc(store, agentWindow, agentTasks, agentSchedules, updateTraySchedules);
+        refreshFolderMenu();
         updateTrayTasks();
         updateTrayClis();
         updateTraySchedules();
@@ -183,6 +188,7 @@ function updateTrayClis() {
 
 function handleAgentCommand(argv: string[]) {
     const command = parseAgentCommand(argv);
+    if (command?.kind === 'file') return fileSelection.add(command.path);
     if (!command || !agentTasks) return;
     try {
         if (command.kind === 'open') agentWindow.show(isFolder(command.dir) ? { dir: command.dir } : {});

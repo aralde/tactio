@@ -24,7 +24,7 @@ contextBridge.exposeInMainWorld('api', {
     log: (message: string, data?: any) => ipcRenderer.send('log', message, data),
 
     agentGet: (id: string) => ipcRenderer.invoke('agent-get', id),
-    agentStart: (dir: string, request: string) => ipcRenderer.invoke('agent-start', dir, request),
+    agentStart: (dir: string, request: string, files?: string[]) => ipcRenderer.invoke('agent-start', dir, request, files),
     agentRetry: (id: string) => ipcRenderer.invoke('agent-retry', id),
     agentRefine: (id: string, text: string) => ipcRenderer.invoke('agent-refine', id, text),
     agentApprove: (id: string) => ipcRenderer.invoke('agent-approve', id),
