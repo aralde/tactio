@@ -6,6 +6,8 @@ const MAX_HEIGHT = 640;
 
 export interface AgentView {
     dir?: string;
+    /** files picked in Explorer, by name inside `dir` */
+    files?: string[];
     taskId?: string;
 }
 

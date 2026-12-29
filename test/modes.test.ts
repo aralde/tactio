@@ -9,6 +9,7 @@ import { AgentTask, AgentTaskManager } from '../src/main/services/agents/AgentTa
 import { ToolRunner } from '../src/main/services/agents/agentRunners';
 import { runArgs, runProblem } from '../src/main/services/agents/toolRuns';
 import { answerFileName, columnIndex, hashCandidates, listFiles, officeText, prepareContext, saveAnswer } from '../src/main/services/agents/folderContext';
+import { FileSelection } from '../src/main/services/agents/fileSelection';
 import { AgentSchedules } from '../src/main/services/agents/AgentSchedules';
 
 const tick = () => new Promise(r => setImmediate(r));
@@ -236,4 +237,49 @@ test('tasks, schedules and launchers saved with the old "intent" name still work
     assert.equal((manager.get('old') as { intent?: string }).intent, undefined);
     assert.equal(new AgentSchedules(store, () => {}).find('/tmp/f', 'tidy')?.id, 's');
     assert.deepEqual(parseAgentCommand(['Tactio.exe', '--agent', 'C:\\f', '--intent', 'tidy']), { kind: 'start', dir: 'C:\\f', request: 'tidy' });
+});
+
+test('files picked in Explorer scope the prompt, every step and a retry', async () => {
+    assert.match(proposePrompt('convert to jpg', [], ['a.heic', 'b.heic']), /Only these files: a\.heic, b\.heic\. Leave every other file/);
+    assert.doesNotMatch(proposePrompt('convert to jpg'), /Only these files/);
+    const { manager, steps } = harness([
+        ok({ summary: 'Convert', plan: [], changes: [], questions: [{ question: 'Quality?', options: ['high', 'low'] }] }),
+        ok({ summary: 'Convert', plan: [], changes: [], answer: 'Nothing to do.' }),
+        ok({ summary: 'Convert', plan: [], changes: [], answer: 'Nothing to do.' })
+    ]);
+    const task = manager.start('/tmp/f', 'convert to jpg', ['a.heic', 'b.heic']);
+    await flush();
+    manager.refine(task.id, 'high');
+    await flush();
+    manager.retry(task.id);
+    await flush();
+    assert.deepEqual(steps.map(s => s.kind), ['propose', 'refine', 'propose']);
+    for (const s of steps) assert.deepEqual('files' in s && s.files, ['a.heic', 'b.heic']);
+    assert.equal(manager.start('/tmp/f', 'tidy', []).files, undefined);
+});
+
+test('the inventory of a file selection lists only those files', async () => {
+    const dir = tempDir();
+    for (const name of ['a.heic', 'b.heic', 'c.heic']) fs.writeFileSync(path.join(dir, name), 'same');
+    const cleanup = await prepareContext(dir, ['a.heic', 'c.heic', 'gone.heic']);
+    const rows = fs.readFileSync(path.join(dir, '.tactio-trash/context/inventory.tsv'), 'utf8').trim().split('\n').slice(1);
+    assert.deepEqual(rows.map(r => r.split('\t')[0]), ['a.heic', 'c.heic']);
+    assert.equal(rows[0].split('\t')[3], rows[1].split('\t')[3]);
+    cleanup();
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('files launched within the merge window become one selection per folder', async () => {
+    const got: [string, string[]][] = [];
+    const selection = new FileSelection((dir, files) => got.push([dir, files]), 20, path.win32);
+    selection.add('C:\\Downloads\\b.heic');
+    selection.add('C:\\Downloads\\a.heic');
+    selection.add('C:\\Downloads\\a.heic');
+    selection.add('C:\\Scans\\x.pdf');
+    assert.equal(got.length, 0);
+    await new Promise(r => setTimeout(r, 40));
+    assert.deepEqual(got, [['C:\\Downloads', ['a.heic', 'b.heic']], ['C:\\Scans', ['x.pdf']]]);
+    selection.add('C:\\Downloads\\c.heic');
+    await new Promise(r => setTimeout(r, 40));
+    assert.deepEqual(got[2], ['C:\\Downloads', ['c.heic']]);
 });

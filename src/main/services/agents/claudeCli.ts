@@ -57,8 +57,8 @@ export function isAgentCli(value: unknown): value is AgentCli {
  * everything the run needs in its prompt, so `request` and `previous` travel with a refine.
  */
 export type AgentStep =
-    | { kind: 'propose'; request: string; tools?: string[] }
-    | { kind: 'refine'; request: string; feedback: string; previous?: Proposal; sessionId?: string; tools?: string[] }
+    | { kind: 'propose'; request: string; tools?: string[]; files?: string[] }
+    | { kind: 'refine'; request: string; feedback: string; previous?: Proposal; sessionId?: string; tools?: string[]; files?: string[] }
     | { kind: 'apply'; taskId: string; changes: Change[]; sessionId?: string }
     | { kind: 'undo'; taskId: string; done: Change[]; sessionId?: string };
 
@@ -147,12 +147,19 @@ function toolRules(tools: string[]): string[] {
     ];
 }
 
-export function proposePrompt(request: string, tools: string[] = []): string {
+/** What the prompt says when the user picked files in Explorer rather than a whole folder. */
+function scopeRules(files: string[]): string[] {
+    if (!files.length) return [];
+    return [`Only these files: ${files.join(', ')}. Leave every other file in the folder alone.`, ''];
+}
+
+export function proposePrompt(request: string, tools: string[] = [], files: string[] = []): string {
     return [
         'You work inside the current folder for a desktop app. The user asked:',
         '',
         request,
         '',
+        ...scopeRules(files),
         'Inspect the folder with your read-only tools and work out how to do this. Change nothing yet.',
         `Tactio left ${CONTEXT_DIR}/inventory.tsv: every file with its size in bytes, when it was modified and, for files that share a size, a sha256 hash (equal hashes are exact duplicates). The text of Word, Excel and PowerPoint files is under ${CONTEXT_DIR}/text/. Use them, and never list anything under ${TRASH_DIR} as a change.`,
         'If the user asks a question or wants to know something, reply in "answer" in Markdown, in the language they wrote in, and leave "changes" empty. Write a file only when they ask for one.',
@@ -197,8 +204,8 @@ export function undoPrompt(taskId: string, done: Change[]): string {
     ].join('\n');
 }
 
-export function proposeArgs(request: string, tools: string[] = []): string[] {
-    return [...baseArgs(proposePrompt(request, tools), proposalSchema), '--tools', READ_TOOLS.join(',')];
+export function proposeArgs(request: string, tools: string[] = [], files: string[] = []): string[] {
+    return [...baseArgs(proposePrompt(request, tools, files), proposalSchema), '--tools', READ_TOOLS.join(',')];
 }
 
 export function refineArgs(sessionId: string, feedback: string): string[] {
@@ -233,7 +240,7 @@ export function claudeArgs(step: AgentStep): string[] {
         return id;
     };
     switch (step.kind) {
-        case 'propose': return proposeArgs(step.request, step.tools);
+        case 'propose': return proposeArgs(step.request, step.tools, step.files);
         case 'refine': return refineArgs(session(step.sessionId), step.feedback);
         case 'apply': return applyArgs(step.taskId, session(step.sessionId), step.changes);
         case 'undo': return undoArgs(step.taskId, session(step.sessionId), step.done);
@@ -241,8 +248,8 @@ export function claudeArgs(step: AgentStep): string[] {
 }
 
 /** A refine for a CLI that starts fresh each run: the request and the last proposal come along. */
-export function standaloneRefinePrompt(request: string, feedback: string, previous?: Proposal, tools: string[] = []): string {
-    const lines = [proposePrompt(request, tools), ''];
+export function standaloneRefinePrompt(request: string, feedback: string, previous?: Proposal, tools: string[] = [], files: string[] = []): string {
+    const lines = [proposePrompt(request, tools, files), ''];
     if (previous) lines.push('Your previous proposal was:', '', JSON.stringify(previous, null, 2), '');
     lines.push('The user answered your questions or asked for changes to it:', '', feedback, '', 'Propose again with the same rules. Change nothing yet.');
     return lines.join('\n');
@@ -251,8 +258,8 @@ export function standaloneRefinePrompt(request: string, feedback: string, previo
 /** The whole prompt for a step, for CLIs that don't resume Claude's session. */
 export function standalonePrompt(step: AgentStep): string {
     switch (step.kind) {
-        case 'propose': return proposePrompt(step.request, step.tools);
-        case 'refine': return standaloneRefinePrompt(step.request, step.feedback, step.previous, step.tools);
+        case 'propose': return proposePrompt(step.request, step.tools, step.files);
+        case 'refine': return standaloneRefinePrompt(step.request, step.feedback, step.previous, step.tools, step.files);
         case 'apply': return `${applyPrompt(step.taskId, step.changes)}\n${SHELL_RULES}`;
         case 'undo': return `${undoPrompt(step.taskId, step.done)}\n${SHELL_RULES}`;
     }
@@ -313,11 +320,12 @@ export function unexpectedChanges(approved: Change[], done: Change[]): Change[] 
 export type AgentCommand =
     | { kind: 'open'; dir: string }
     | { kind: 'start'; dir: string; request: string }
+    | { kind: 'file'; path: string }
     | { kind: 'answer'; id: string; text: string };
 
 /**
- * Reads `--agent <dir>` (the folder menu: open the agent panel there), `--agent <dir> --request <text>`
- * or `--agent-answer <id> <text>` from a command line.
+ * Reads `--agent <dir>` (the folder menu: open the agent panel there), `--agent <dir> --request <text>`,
+ * `--agent-file <path>` (the file menu, once per selected file) or `--agent-answer <id> <text>` from a command line.
  */
 export function parseAgentCommand(argv: string[]): AgentCommand | undefined {
     // Accepts `--flag=value` and `--flag value`; a following `--switch` (Chromium adds some) is never a value.
@@ -331,6 +339,8 @@ export function parseAgentCommand(argv: string[]): AgentCommand | undefined {
     };
     const answer = values('--agent-answer', 2);
     if (answer) return { kind: 'answer', id: answer[0], text: answer[1] };
+    const file = values('--agent-file', 1)?.[0];
+    if (file) return { kind: 'file', path: file };
     const dir = values('--agent', 1)?.[0];
     // `--intent` was the flag's earlier name; launchers made with it keep working.
     const request = values('--request', 1)?.[0] ?? values('--intent', 1)?.[0];

@@ -578,3 +578,9 @@ textarea::placeholder, .text-input::placeholder {
     border-radius: 4px;
     padding: 0 4px;
 }
+
+.selection {
+    color: var(--muted);
+    font-size: 12px;
+    margin: calc(-1 * var(--space-2)) 0 var(--space-2);
+}

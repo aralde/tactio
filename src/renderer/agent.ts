@@ -21,6 +21,7 @@ const foot = document.getElementById('foot') as HTMLElement;
 const closeBtn = document.getElementById('close') as HTMLButtonElement;
 
 let dir = '';
+let files: string[] = [];
 let taskId: string | null = null;
 let answers: { option: number; other: string }[] = [];
 let questionIndex = 0;
@@ -57,6 +58,13 @@ function button(label: string, kind: 'primary' | 'ghost', run: () => unknown, wi
 
 function folderName(path: string): string {
     return path.split(/[\\/]/).filter(Boolean).pop() || path;
+}
+
+const filesSelected = (n: number) => `${n} file${n === 1 ? '' : 's'} selected`;
+
+/** The task's folder, and how many of its files it is about when they were picked in Explorer. */
+function scopeName(task: AgentTask): string {
+    return task.files?.length ? `${folderName(task.dir)} · ${filesSelected(task.files.length)}` : folderName(task.dir);
 }
 
 function describe(c: AgentChange): string {
@@ -114,7 +122,11 @@ function markdown(text: string): HTMLElement {
     return root;
 }
 
-/** A toggle for repeating the task's request weekly. */
+/** A toggle for repeating the task's request weekly; a repeat runs on the whole folder, so a file selection has none. */
+async function repeatRow(task: AgentTask): Promise<HTMLElement[]> {
+    return task.files?.length ? [] : [footCenter(await repeatButton(task))];
+}
+
 async function repeatButton(task: AgentTask): Promise<HTMLButtonElement> {
     let on = await window.api.agentRepeatGet(task.id);
     const btn = el('button', 'link');
@@ -170,18 +182,29 @@ async function compose() {
         const picked = await window.api.agentSelectFolder();
         if (picked) {
             dir = picked;
+            files = [];
             compose();
         }
     };
     folder.append(icon('folder'), path, change);
 
+    const content: Node[] = [folder];
+    if (files.length) {
+        const selected = el('div', 'selection', filesSelected(files.length));
+        selected.title = files.join('\n');
+        content.push(selected);
+    }
+
     const input = el('textarea');
-    input.placeholder = 'Ask about this folder or say what to do, e.g. "Which files are duplicates?" or "Turn the invoices into a CSV"';
+    input.placeholder = files.length
+        ? 'Say what to do with these files, e.g. "Convert them to JPG" or "Merge them into one PDF"'
+        : 'Ask about this folder or say what to do, e.g. "Which files are duplicates?" or "Turn the invoices into a CSV"';
+    content.push(input);
 
     const plan = button('Ask', 'primary', async () => {
         const request = input.value.trim();
         if (!dir || !request) return;
-        taskId = await window.api.agentStart(dir, request);
+        taskId = await window.api.agentStart(dir, request, files.length ? files : undefined);
         const task = await window.api.agentGet(taskId);
         if (task) render(task);
     });
@@ -192,7 +215,6 @@ async function compose() {
     };
     sync();
 
-    const content: Node[] = [folder, input];
     const status = await window.api.agentStatus();
     if (status.problem) content.unshift(el('div', 'problem', status.problem));
 
@@ -210,7 +232,7 @@ function working(task: AgentTask) {
         return bar;
     });
     const stop = task.state === 'proposing' ? [button('Stop', 'ghost', () => window.api.agentCancel(task.id))] : [];
-    view(task.request, folderName(task.dir), [...bars, el('p', 'note', `${what} You can close this; a notification will tell you when it's done.`)],
+    view(task.request, scopeName(task), [...bars, el('p', 'note', `${what} You can close this; a notification will tell you when it's done.`)],
         [footRow(...stop, spacer(), button('Close', 'ghost', hide))]);
 }
 
@@ -297,7 +319,7 @@ function questions(task: AgentTask) {
     const skipRow = el('div', 'foot-center');
     skipRow.append(skip);
 
-    view(task.request, folderName(task.dir), content, [footRow(back, next), skipRow]);
+    view(task.request, scopeName(task), content, [footRow(back, next), skipRow]);
 }
 
 function plan(task: AgentTask) {
@@ -345,7 +367,7 @@ function plan(task: AgentTask) {
         await window.api.agentApprove(task.id);
         hide();
     });
-    view(proposal.summary, `In ${folderName(task.dir)}`, content,
+    view(proposal.summary, `In ${scopeName(task)}`, content,
         [footRow(button('Cancel task', 'ghost', () => window.api.agentCancel(task.id)), spacer(), run)]);
     run.focus();
 }
@@ -381,8 +403,8 @@ async function answered(task: AgentTask) {
         await window.api.copyToClipboard(proposal.answer!);
         copy.textContent = 'Copied';
     });
-    view(proposal.summary || task.request, `In ${folderName(task.dir)}`, content,
-        [footRow(copy, save, spacer(), button('Close', 'primary', hide)), footCenter(await repeatButton(task))]);
+    view(proposal.summary || task.request, `In ${scopeName(task)}`, content,
+        [footRow(copy, save, spacer(), button('Close', 'primary', hide)), ...(await repeatRow(task))]);
 }
 
 function footCenter(...nodes: Node[]): HTMLElement {
@@ -407,7 +429,7 @@ async function result(task: AgentTask) {
         const n = task.applied!.done.length;
         const undo = n ? [button('Undo', 'ghost', () => window.api.agentUndo(task.id))] : [];
         return view(n ? 'Done' : 'Nothing changed', `${n} change${n === 1 ? '' : 's'} in ${folder} · ${task.request}`, content,
-            [footRow(...undo, spacer(), close), footCenter(await repeatButton(task))]);
+            [footRow(...undo, spacer(), close), ...(await repeatRow(task))]);
     }
     if (task.state === 'undone') {
         const content = task.undone!.failed.map(f => el('p', 'warn', `Couldn't revert ${describe(f.change)}: ${f.reason}`));
@@ -422,6 +444,7 @@ async function result(task: AgentTask) {
 function render(task: AgentTask) {
     taskId = task.id;
     dir = task.dir;
+    files = task.files ?? [];
     switch (task.state) {
         case 'proposing':
         case 'applying':
@@ -454,6 +477,7 @@ window.api.onAgentShow(async (shown) => {
         if (task) return render(task);
     }
     if (shown.dir) dir = shown.dir;
+    files = shown.files ?? [];
     compose();
 });
 

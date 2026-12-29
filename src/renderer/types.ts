@@ -19,7 +19,7 @@ export interface WindowAPI {
     log: (message: string, data?: any) => void;
 
     agentGet: (id: string) => Promise<AgentTask | undefined>;
-    agentStart: (dir: string, request: string) => Promise<string>;
+    agentStart: (dir: string, request: string, files?: string[]) => Promise<string>;
     agentRetry: (id: string) => Promise<string>;
     agentRefine: (id: string, text: string) => Promise<void>;
     agentApprove: (id: string) => Promise<void>;
@@ -35,7 +35,7 @@ export interface WindowAPI {
     agentFolderMenuSet: (enabled: boolean) => Promise<boolean>;
     agentFit: (height: number) => void;
     agentHide: () => void;
-    onAgentShow: (callback: (view: { dir?: string; taskId?: string }) => void) => void;
+    onAgentShow: (callback: (view: { dir?: string; files?: string[]; taskId?: string }) => void) => void;
     onAgentTask: (callback: (task: AgentTask) => void) => void;
 }
 
@@ -54,6 +54,7 @@ export interface AgentTask {
     id: string;
     dir: string;
     request: string;
+    files?: string[];
     state: 'proposing' | 'awaiting_input' | 'proposed' | 'answered' | 'applying' | 'applied' | 'undoing' | 'undone' | 'cancelled' | 'failed';
     proposal?: {
         summary: string;

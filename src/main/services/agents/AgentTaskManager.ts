@@ -15,6 +15,8 @@ export interface AgentTask {
     id: string;
     dir: string;
     request: string;
+    /** the files picked in Explorer, by name inside `dir`; the whole folder when unset */
+    files?: string[];
     /** the CLI that runs every step of this task; tasks saved before there was a choice ran on Claude */
     cli?: AgentCli;
     state: TaskState;
@@ -50,6 +52,8 @@ const NO_TOOLS: ToolRunner = {
 /** A step the agent couldn't do, with its message already put in words the user can act on. */
 class StepFailed extends Error {}
 
+const scope = (task: AgentTask) => task.files ? { files: task.files } : {};
+
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 export class AgentTaskManager {
@@ -79,13 +83,14 @@ export class AgentTaskManager {
         return this.tasks.find(t => t.id === id);
     }
 
-    start(dir: string, request: string): AgentTask {
+    start(dir: string, request: string, files?: string[]): AgentTask {
         const now = new Date().toISOString();
         const task: AgentTask = { id: randomUUID().slice(0, 8), dir, request, cli: this.currentCli(), state: 'proposing', createdAt: now, updatedAt: now };
+        if (files?.length) task.files = files;
         this.tasks.unshift(task);
         this.tasks = this.tasks.slice(0, KEEP);
         this.update(task, {});
-        this.propose(task, { kind: 'propose', request, tools: this.tools.installed() });
+        this.propose(task, { kind: 'propose', request, tools: this.tools.installed(), ...scope(task) });
         return task;
     }
 
@@ -94,7 +99,7 @@ export class AgentTaskManager {
         const task = this.require(id, ['awaiting_input', 'proposed', 'answered']);
         const previous = task.proposal;
         this.update(task, { state: 'proposing', proposal: undefined });
-        this.propose(task, { kind: 'refine', request: task.request, feedback, previous, sessionId: task.sessionId, tools: this.tools.installed() });
+        this.propose(task, { kind: 'refine', request: task.request, feedback, previous, sessionId: task.sessionId, tools: this.tools.installed(), ...scope(task) });
     }
 
     /**
@@ -128,7 +133,7 @@ export class AgentTaskManager {
     /** Starts the same request again as a new task. */
     retry(id: string): AgentTask {
         const task = this.require(id, ['failed', 'cancelled', 'undone', 'answered', 'applied']);
-        return this.start(task.dir, task.request);
+        return this.start(task.dir, task.request, task.files);
     }
 
     /** Cancels a task waiting on the user, or stops one that is still proposing, which only reads. */
